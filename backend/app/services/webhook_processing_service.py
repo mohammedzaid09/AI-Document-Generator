@@ -142,12 +142,19 @@ class WebhookProcessingService:
 
                 parsed = parser.parse(file_data["content"])
 
+                if not parsed.get("success"):
+                    failures.append({
+                        "path": path,
+                        "error": parsed.get("error", "Python parsing failed."),
+                    })
+                    continue
+
                 analyzed_files.append({
                     "path": file_data["path"],
                     "sha": file_data["sha"],
                     "size": file_data["size"],
-                    "success": parsed["success"],
-                    "error": parsed.get("error"),
+                    "success": True,
+                    "error": None,
                     "functions": parsed.get("functions", []),
                     "classes": parsed.get("classes", []),
                     "imports": parsed.get("imports", []),
@@ -250,13 +257,28 @@ class WebhookProcessingService:
                 repository,
             )
 
-            self.event_repository.update_status(event, "processed")
+            files_failed = analysis_result["files_failed"]
+
+            if files_failed > 0:
+                error_message = (
+                    f"{files_failed} file(s) failed during webhook analysis."
+                )
+                status = "failed"
+            else:
+                error_message = None
+                status = "processed"
+
+            self.event_repository.update_status(
+                event,
+                status,
+                error_message=error_message,
+            )
 
             return {
                 "event_id": event.id,
-                "status": "processed",
+                "status": status,
                 "files_analyzed": analysis_result["files_analyzed"],
-                "files_failed": analysis_result["files_failed"],
+                "files_failed": files_failed,
                 "files_deleted": deleted_count,
                 "failures": analysis_result["failures"],
                 "documentation_may_be_outdated": True,

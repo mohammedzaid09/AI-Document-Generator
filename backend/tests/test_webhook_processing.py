@@ -111,6 +111,57 @@ def test_default_branch_event_is_processed(
     assert event.status == "processed"
 
 
+def test_partial_file_analysis_failure_marks_event_failed(
+    db_session,
+    test_repository,
+    monkeypatch,
+):
+    event = create_webhook_event(
+        db_session,
+        test_repository,
+        "main",
+    )
+
+    service = WebhookProcessingService(db_session)
+
+    monkeypatch.setattr(
+        service,
+        "get_github_context",
+        lambda repository: (None, "test-user", "test-repository"),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "analyze_changed_files",
+        lambda *args: {
+            "files_analyzed": 1,
+            "files_failed": 1,
+            "failures": [
+                {
+                    "path": "src/broken.py",
+                    "error": "Python parsing failed.",
+                }
+            ],
+        },
+    )
+
+    monkeypatch.setattr(
+        service,
+        "delete_removed_files",
+        lambda *args: 0,
+    )
+
+    result = service.process_event(event)
+
+    assert result["status"] == "failed"
+    assert result["files_analyzed"] == 1
+    assert result["files_failed"] == 1
+    assert len(result["failures"]) == 1
+    assert event.status == "failed"
+    assert "1 file(s) failed" in event.error_message
+
+
+
 def test_changed_files_filters_non_python_files(
     db_session,
     test_repository,
